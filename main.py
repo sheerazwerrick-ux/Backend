@@ -3,11 +3,15 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 import pytesseract
+import os
 
 # -----------------------
 # Tesseract path (Windows)
 # -----------------------
-pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+if os.name == "nt":
+    pytesseract.pytesseract.tesseract_cmd = (
+        r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+    )
 
 # -----------------------
 # Load YOLO model (object detection)
@@ -86,7 +90,21 @@ def detect_text():
     img = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
 
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    text = pytesseract.image_to_string(gray)
+
+    # Noise remove
+    gray = cv2.GaussianBlur(gray, (5,5), 0)
+    
+    # Threshold
+    gray = cv2.threshold(gray, 0, 255,
+                         cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+    
+    # OCR config
+    custom_config = r'--oem 3 --psm 6'
+    
+    text = pytesseract.image_to_string(
+        gray,
+        config=custom_config
+    )
 
     return jsonify({
         "text": text.strip(),
@@ -112,19 +130,27 @@ def detect_currency():
 
     for r in results:
         if r.probs is not None:
-            top1 = r.probs.top1  # index of best class
+           top1 = r.probs.top1
             label = r.names[top1]
             confidence = float(r.probs.top1conf)
+            
+            # Confidence threshold
+            if confidence > 0.80:
+                detected.append({
+                    "label": label,
+                    "confidence": round(confidence, 3)
+                })
 
-            detected.append({
-                "label": label,
-                "confidence": round(confidence, 3)
-            })
-
-    return jsonify({
-        "currency": detected,
-        "message": f"Detected: {detected}" if detected else "No currency detected"
-    })
+    if detected:
+        return jsonify({
+            "currency": detected,
+            "message": f"Detected: {detected}"
+        })
+    else:
+        return jsonify({
+            "currency": [],
+            "message": "Currency not detected"
+        })
 
 # -----------------------
 # Run server
